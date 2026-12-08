@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Code-to-Video Studio Pro — Hybrid Motion & Video Editor</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="responsive.css" />
+  <!-- FFmpeg.wasm for MP4 export & JSZip for full project backup/restore -->
+  <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body>
+
+  <!-- TOP TOOLBAR -->
+  <header class="top-toolbar">
+    <div class="toolbar-left">
+      <div class="brand">
+        <span class="brand-icon">🎬</span>
+        <span class="brand-title">Code2Video</span>
+      </div>
+      <input type="text" id="projectNameInput" class="project-name-input" value="Untitled Motion Project" title="Project Name" />
+      <span id="saveStatusBadge" class="save-badge saved">Saved</span>
+    </div>
+
+    <div class="toolbar-center">
+      <button id="undoBtn" class="btn icon-btn" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
+      <button id="redoBtn" class="btn icon-btn" title="Redo (Ctrl+Y)" disabled>↪ Redo</button>
+      <div class="divider-v"></div>
+      <label for="aspectSelect" class="toolbar-label">Aspect:</label>
+      <select id="aspectSelect" class="select-control">
+        <option value="16:9" selected>📺 16:9 Landscape</option>
+        <option value="9:16">📱 9:16 Shorts/Reels</option>
+      </select>
+    </div>
+
+    <div class="toolbar-right">
+      <button id="projectsModalBtn" class="btn secondary-btn" title="Open / Manage Projects">📂 Projects</button>
+      <button id="saveNowBtn" class="btn secondary-btn" title="Save to IndexedDB (Ctrl+S)">💾 Save</button>
+      <button id="backupZipBtn" class="btn secondary-btn" title="Download Editable Project ZIP">📦 Backup ZIP</button>
+      <label for="restoreZipInput" class="btn secondary-btn" title="Restore Project from ZIP">📥 Restore</label>
+      <input type="file" id="restoreZipInput" accept=".zip" class="hidden" />
+      <button id="openExportBtn" class="btn primary-btn">🎥 Export Video</button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace-grid">
+    
+    <!-- LEFT PANEL: MEDIA, TEMPLATES, CODE -->
+    <aside class="left-panel">
+      <div class="panel-tabs">
+        <button class="tab-btn active" data-tab="mediaTab">📁 Assets</button>
+        <button class="tab-btn" data-tab="templatesTab">✨ Templates</button>
+        <button class="tab-btn" data-tab="codeTab">⚡ AI / JS Code</button>
+      </div>
+
+      <!-- TAB 1: SEPARATED IMPORTED & GENERATED ASSETS -->
+      <div id="mediaTab" class="tab-content active">
+        <!-- SECTION A: IMPORTED ASSETS -->
+        <div class="asset-section-block">
+          <div class="section-header">
+            <h3>📥 Imported Assets <span id="importedAssetCount" class="count-pill">0</span></h3>
+            <button id="clearImportedAssetsBtn" class="btn-text danger">Clear</button>
+          </div>
+          <label for="mediaUploadInput" class="upload-dropzone">
+            <span class="upload-title">➕ Import PNG, JPG, SVG, GIF, Video, Audio</span>
+            <span class="upload-sub">Shared across all timeline clips (Asset 0, Asset 1...)</span>
+          </label>
+          <input type="file" id="mediaUploadInput" multiple accept="image/*,.svg,.gif,video/*,audio/*" class="hidden" />
+          
+          <ul id="importedAssetList" class="asset-list">
+            <li class="empty-hint">No imported files yet.</li>
+          </ul>
+        </div>
+
+        <!-- SECTION B: GENERATED ASSETS -->
+        <div class="asset-section-block">
+          <div class="section-header">
+            <h3>✨ Generated Assets <span id="generatedAssetCount" class="count-pill">0</span></h3>
+            <button id="clearGeneratedAssetsBtn" class="btn-text danger">Clear</button>
+          </div>
+          <div class="quick-add-bar">
+            <button id="addTextClipBtn" class="btn small-btn secondary-btn">➕ Text</button>
+            <button id="addShapeClipBtn" class="btn small-btn secondary-btn">➕ Shape</button>
+            <button id="generateBadgeAssetBtn" class="btn small-btn secondary-btn" title="Generate reusable graphic asset">⚡ Gen Graphic</button>
+          </div>
+          <ul id="generatedAssetList" class="asset-list">
+            <li class="empty-hint">No generated assets yet.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- TAB 2: MOTION GRAPHICS TEMPLATES -->
+      <div id="templatesTab" class="tab-content">
+        <div class="section-header">
+          <h3>Motion Templates</h3>
+          <button id="saveCustomTemplateBtn" class="btn small-btn primary-btn" title="Save current timeline & code as template">＋ Save Current</button>
+        </div>
+        <p class="panel-hint">Click a template to insert onto the timeline at the playhead.</p>
+        <div id="templateGrid" class="template-grid"></div>
+      </div>
+
+      <!-- TAB 3: PER-CLIP JS MOTION CODE & AI VALIDATOR -->
+      <div id="codeTab" class="tab-content">
+        <div class="clip-code-banner" id="activeCodeClipBanner">
+          <span id="activeCodeClipLabel">No clip selected — apply code to create a new clip</span>
+        </div>
+        <div class="code-toolbar">
+          <button id="applyCodeToClipBtn" class="btn small-btn success-btn" title="Save code to selected clip or create a new clip">▶ Apply to Clip</button>
+          <button id="createNewCodeClipBtn" class="btn small-btn primary-btn" title="Create a brand-new independent timeline clip from this code">＋ New Clip</button>
+          <button id="copyAiPromptBtn" class="btn small-btn secondary-btn" title="Copy exact API & asset rules for AI">📋 AI Prompt</button>
+          <button id="autoFixCodeBtn" class="btn small-btn warning-btn hidden" title="Automatically repair common syntax/API issues">🔧 Auto-Fix</button>
+        </div>
+        <div class="code-subbar">
+          <span class="code-hint">Each timeline clip stores its own JS code</span>
+          <button id="insertStarterCodeBtn" class="btn-text">Insert Starter</button>
+        </div>
+        <textarea id="jsCodeEditor" class="code-editor" spellcheck="false" placeholder="// Select a timeline clip to edit its JS code, or write code here and click 'Apply to Clip'..."></textarea>
+        
+        <div id="validatorBox" class="validator-box hidden">
+          <div class="validator-header">
+            <strong id="validatorTitle">⚠️ Code Validation</strong>
+            <button id="closeValidatorBtn" class="btn-icon-sm">&times;</button>
+          </div>
+          <ul id="validatorList" class="validator-list"></ul>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER PANEL: INTERACTIVE VIDEO PREVIEW -->
+    <main class="center-panel">
+      <div class="viewport-stage" id="viewportStage">
+        <canvas id="previewCanvas" width="1280" height="720"></canvas>
+      </div>
+
+      <div class="transport-bar">
+        <div class="transport-left">
+          <button id="skipStartBtn" class="btn icon-btn secondary-btn" title="Jump to Start">⏮</button>
+          <button id="playPauseBtn" class="btn icon-btn primary-btn" title="Play / Pause (Space)">▶ Play</button>
+          <span class="timecode-box">
+            <span id="currentTimeLabel">00:00.0</span> / <span id="totalDurationLabel">00:10.0</span>
+          </span>
+        </div>
+
+        <div class="transport-right">
+          <span class="toolbar-label" title="Adjust animation speed to sync with audio">⚡ Anim Speed:</span>
+          <div id="scrubGlobalAnimSpeed"></div>
+          <div class="divider-v"></div>
+          <span class="toolbar-label">Timeline (s):</span>
+          <div id="scrubProjectDuration"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT PANEL: OBJECT PROPERTIES INSPECTOR (AFTER EFFECTS DRAG SCRUBBERS) -->
+    <aside class="right-panel">
+      <div class="section-header">
+        <h3>🎛️ Properties</h3>
+        <div class="header-mini-actions">
+          <button id="duplicateSelectedClipBtn" class="btn-text hidden" title="Duplicate Clip">Duplicate</button>
+          <button id="deleteSelectedClipBtn" class="btn-text danger hidden">Delete</button>
+        </div>
+      </div>
+
+      <div id="noSelectionState" class="empty-inspector">
+        <p>Select any clip on the timeline or object in the preview to edit its properties.<br/><br/><small>Tip: Drag numbers left/right to scrub, or double-click to type an exact value.</small></p>
+      </div>
+
+      <form id="propertiesForm" class="properties-form hidden" onsubmit="return false;">
+        <div class="prop-group">
+          <label>Clip Name</label>
+          <input type="text" id="propName" class="prop-input" />
+        </div>
+
+        <div class="prop-row">
+          <div class="prop-group">
+            <label>Start (s)</label>
+            <div id="scrubPropStart"></div>
+          </div>
+          <div class="prop-group">
+            <label>Duration (s)</label>
+            <div id="scrubPropDuration"></div>
+          </div>
+        </div>
+
+        <!-- Visual Transform Controls -->
+        <div id="visualPropsSection">
+          <div class="prop-divider">Transform</div>
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Position X</label>
+              <div id="scrubPropX"></div>
+            </div>
+            <div class="prop-group">
+              <label>Position Y</label>
+              <div id="scrubPropY"></div>
+            </div>
+          </div>
+
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Width</label>
+              <div id="scrubPropWidth"></div>
+            </div>
+            <div class="prop-group">
+              <label>Height</label>
+              <div id="scrubPropHeight"></div>
+            </div>
+          </div>
+
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Scale (%)</label>
+              <div id="scrubPropScale"></div>
+            </div>
+            <div class="prop-group">
+              <label>Speed (x)</label>
+              <div id="scrubPropSpeed"></div>
+            </div>
+          </div>
+
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Rotation (°)</label>
+              <div id="scrubPropRotation"></div>
+            </div>
+            <div class="prop-group">
+              <label>Opacity (%)</label>
+              <div id="scrubPropOpacity"></div>
+            </div>
+          </div>
+
+          <div class="prop-divider">Motion & Transition</div>
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Animation</label>
+              <select id="propAnimation" class="prop-input">
+                <option value="none">None</option>
+                <option value="fadeIn">Fade In</option>
+                <option value="zoomIn">Zoom In</option>
+                <option value="slideUp">Slide Up</option>
+                <option value="slideLeft">Slide Left</option>
+                <option value="float">Gentle Float</option>
+                <option value="pulse">Pulse</option>
+              </select>
+            </div>
+            <div class="prop-group">
+              <label>Transition</label>
+              <select id="propTransition" class="prop-input">
+                <option value="none">None</option>
+                <option value="crossfade">Crossfade</option>
+                <option value="wipeRight">Wipe Right</option>
+                <option value="pop">Pop Scale</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Text Specific Controls -->
+        <div id="textPropsSection" class="hidden">
+          <div class="prop-divider">Typography</div>
+          <div class="prop-group">
+            <label>Text Content</label>
+            <textarea id="propTextContent" class="prop-input" rows="2"></textarea>
+          </div>
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Font Size</label>
+              <div id="scrubPropFontSize"></div>
+            </div>
+            <div class="prop-group">
+              <label>Spacing (px)</label>
+              <div id="scrubPropSpacing"></div>
+            </div>
+          </div>
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Color</label>
+              <input type="color" id="propColor" class="prop-color" />
+            </div>
+            <div class="prop-group">
+              <label>Alignment</label>
+              <select id="propTextAlign" class="prop-input">
+                <option value="center">Center</option>
+                <option value="left">Left</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+          </div>
+          <div class="prop-group">
+            <label>Font Family</label>
+            <select id="propFontFamily" class="prop-input">
+              <option value="sans-serif">Sans-Serif</option>
+              <option value="Impact, sans-serif">Impact / Gaming</option>
+              <option value="Georgia, serif">Georgia Serif</option>
+              <option value="monospace">Monospace</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Shape Specific Controls -->
+        <div id="shapePropsSection" class="hidden">
+          <div class="prop-divider">Shape Style</div>
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Shape Type</label>
+              <select id="propShapeType" class="prop-input">
+                <option value="rect">Rectangle</option>
+                <option value="roundRect">Rounded Box</option>
+                <option value="circle">Circle / Ellipse</option>
+              </select>
+            </div>
+            <div class="prop-group">
+              <label>Fill Color</label>
+              <input type="color" id="propShapeColor" class="prop-color" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Audio Specific Controls -->
+        <div id="audioPropsSection" class="hidden">
+          <div class="prop-divider">Audio Mixer</div>
+          <div class="prop-group">
+            <label>Volume (%)</label>
+            <div id="scrubPropVolume"></div>
+          </div>
+          <div class="prop-row">
+            <div class="prop-group">
+              <label>Fade In (s)</label>
+              <div id="scrubPropFadeIn"></div>
+            </div>
+            <div class="prop-group">
+              <label>Fade Out (s)</label>
+              <div id="scrubPropFadeOut"></div>
+            </div>
+          </div>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <!-- BOTTOM PANEL: FILMORA-STYLE MULTI-TRACK TIMELINE -->
+  <section class="timeline-panel">
+    <div class="timeline-toolbar">
+      <div class="tl-tools-left">
+        <button id="splitClipBtn" class="btn small-btn secondary-btn" title="Split Selected Clip at Playhead (S)">✂️ Split</button>
+        <button id="duplicateClipBtn" class="btn small-btn secondary-btn" title="Duplicate Selected Clip (Ctrl+D)">📋 Duplicate</button>
+        <button id="deleteClipBtn" class="btn small-btn secondary-btn" title="Delete Selected Clip (Del)">🗑️ Delete</button>
+        <span class="tl-hint">Select clip to load its JS code • Click empty track area to deselect</span>
+      </div>
+      <div class="tl-tools-right">
+        <label for="timelineZoomInput" class="toolbar-label">Zoom:</label>
+        <input type="range" id="timelineZoomInput" min="30" max="200" value="80" />
+      </div>
+    </div>
+
+    <div class="timeline-body" id="timelineBody">
+      <!-- Track Headers -->
+      <div class="track-headers">
+        <div class="ruler-corner">Tracks</div>
+        <div class="track-label" data-track="code">⚡ Code Clips</div>
+        <div class="track-label" data-track="text">🔤 Text Track</div>
+        <div class="track-label" data-track="motion">✨ Motion / Shape</div>
+        <div class="track-label" data-track="image">🖼️ Image Track</div>
+        <div class="track-label" data-track="video">🎞️ Video Track</div>
+        <div class="track-label" data-track="audio">🎵 Audio Track</div>
+      </div>
+
+      <!-- Scrollable Tracks & Ruler -->
+      <div class="timeline-scroll" id="timelineScroll">
+        <div class="timeline-canvas-area" id="timelineCanvasArea">
+          <canvas id="rulerCanvas" height="26"></canvas>
+          
+          <div class="track-lane" data-track="code"></div>
+          <div class="track-lane" data-track="text"></div>
+          <div class="track-lane" data-track="motion"></div>
+          <div class="track-lane" data-track="image"></div>
+          <div class="track-lane" data-track="video"></div>
+          <div class="track-lane" data-track="audio"></div>
+
+          <!-- Playhead Needle -->
+          <div id="playheadLine" class="playhead-line">
+            <div class="playhead-head"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ASSET PREVIEW MODAL -->
+  <div id="assetPreviewModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="assetPreviewTitle">Asset Preview</h3>
+        <button class="btn-icon-sm close-modal" data-target="assetPreviewModal">&times;</button>
+      </div>
+      <div class="modal-body" id="assetPreviewBody" style="align-items:center; text-align:center;"></div>
+    </div>
+  </div>
+
+  <!-- PROJECTS & RECOVERY MODAL -->
+  <div id="projectsModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📂 Local Projects & Crash Recovery</h3>
+        <button class="btn-icon-sm close-modal" data-target="projectsModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-actions-top">
+          <button id="newProjectBtn" class="btn primary-btn">➕ Create New Project</button>
+        </div>
+        <ul id="recentProjectsList" class="projects-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXPORT VIDEO MODAL -->
+  <div id="exportModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🎥 Export Final Video</h3>
+        <button class="btn-icon-sm close-modal" data-target="exportModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="prop-group">
+          <label>Export Duration Range</label>
+          <select id="exportRangeSelect" class="prop-input">
+            <option value="auto" selected>✨ Auto-Trim to Active Clips (No Blank End)</option>
+            <option value="full">📏 Full Timeline Duration</option>
+          </select>
+          <small id="exportDurationPreview" style="color:#5eead4; font-size:11px; margin-top:2px;"></small>
+        </div>
+        <div class="prop-group">
+          <label>Format</label>
+          <select id="exportFormatSelect" class="prop-input">
+            <option value="webm" selected>WebM (Fast Real-Time + Audio)</option>
+            <option value="mp4">MP4 (H.264 Frame-by-Frame via FFmpeg)</option>
+          </select>
+        </div>
+        <div class="prop-row">
+          <div class="prop-group">
+            <label>Resolution</label>
+            <select id="exportResSelect" class="prop-input">
+              <option value="720" selected>HD (720p)</option>
+              <option value="1080">Full HD (1080p)</option>
+              <option value="custom">Custom Dimensions</option>
+            </select>
+          </div>
+          <div class="prop-group">
+            <label>Frame Rate (FPS)</label>
+            <select id="exportFpsSelect" class="prop-input">
+              <option value="24">24 FPS</option>
+              <option value="30" selected>30 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+          </div>
+        </div>
+        <div id="customResRow" class="prop-row hidden">
+          <div class="prop-group">
+            <label>Custom Width</label>
+            <input type="number" id="exportCustomW" class="prop-input" value="1080" min="128" max="3840" />
+          </div>
+          <div class="prop-group">
+            <label>Custom Height</label>
+            <input type="number" id="exportCustomH" class="prop-input" value="1920" min="128" max="3840" />
+          </div>
+        </div>
+
+        <div id="exportProgressContainer" class="progress-wrapper hidden">
+          <div class="progress-text-row">
+            <span id="exportStatusLabel">Preparing...</span>
+            <span id="exportPercentLabel">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="exportProgressFill" class="progress-fill"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn secondary-btn close-modal" data-target="exportModal">Close</button>
+        <button id="confirmStartExportBtn" class="btn success-btn">🚀 Start Render</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toastNotification" class="toast hidden"></div>
+
+  <!-- MODULAR ENGINE SCRIPTS -->
+  <script src="storage.js"></script>
+  <script src="drag-controls.js"></script>
+  <script src="api-validator.js"></script>
+  <script src="templates.js"></script>
+  <script src="timeline.js"></script>
+  <script src="renderer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
